@@ -518,6 +518,9 @@ impl Workspace {
     /// Clear Inklura Manage credentials and stop cloud-backed polls/views.
     pub(super) fn invalidate_cloud_session(&mut self, cx: &mut Context<Self>) {
         self.manage_requests.change_session();
+        self.automations.update(cx, |view, cx| {
+            view.set_context(None, String::new(), false, cx)
+        });
         self.clear_inklura_notifications();
         // Session daemon panes outlive their sessions by design (app quit).
         // A sign-out is not a quit: end them, or the next launch would

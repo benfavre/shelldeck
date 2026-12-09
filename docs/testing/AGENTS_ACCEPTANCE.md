@@ -626,3 +626,21 @@ The user's native screenshot confirmed local discovery and provider marks render
   binaries built successfully. The application contains the update verification
   key. No Windows/macOS native Chrome wrapper is claimed; those platforms retain
   CEF, with compilation left to the existing CI matrix.
+
+### Scheduled tasks in Automations
+
+The native task surface offers Manage or this computer per new task. Local
+tasks reuse the existing AgentSessionCollection and AgentWorkflowsUi controller.
+SDTEST-3203 checks the successful run-now/scheduled path with run UUID routing,
+then blocks dispatch after context/permission drift and role loss. SDTEST-3204
+clicks the actual execution target and Save controls, scrolls a short local form
+to its footer, and exercises inactive-save/activate/pause/delete. Deleting a task
+retains agent history. No live runtime subscriber or provider was used. Core
+SDTEST-3202 covers DST, coalescing, one-shot restart recovery and legacy interval
+compatibility.
+
+Calendar persistence uses envelope version 2 only when calendar tasks exist.
+Interval-only files retain version 1 compatibility. SDTEST-3202 verifies the
+version boundary, refuses calendar intent disguised as a legacy file, and
+round-trips legacy interval data. Older binaries therefore reject the newer
+file rather than executing calendar tasks at the fallback minute interval.

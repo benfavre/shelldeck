@@ -58,6 +58,7 @@ pub enum MenuCommand {
     GoAgents,
     GoTerminal,
     GoScripts,
+    GoAutomations,
     GoRecent,
     GoFileEditor,
     GoMonique,
@@ -478,6 +479,15 @@ pub fn menu_bar_spec(ctx: MenuBarContext) -> Vec<MenuSpec> {
                 )
                 .icon("scroll-text")
                 .checked(ctx.active_go == Some(MenuCommand::GoScripts)),
+            );
+            go.push(
+                MenuEntry::command(
+                    "go-automations",
+                    t!("automations.title").to_string(),
+                    MenuCommand::GoAutomations,
+                )
+                .icon("calendar")
+                .checked(ctx.active_go == Some(MenuCommand::GoAutomations)),
             );
             go.push(
                 MenuEntry::command(

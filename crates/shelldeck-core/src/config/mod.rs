@@ -11,6 +11,7 @@ pub mod elevenlabs;
 pub mod inklura_extension;
 pub mod issues;
 pub mod keychain;
+pub mod manage_automations;
 pub mod manage_directory;
 pub mod manage_notifications;
 pub mod manage_sites;

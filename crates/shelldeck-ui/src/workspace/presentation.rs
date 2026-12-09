@@ -776,6 +776,7 @@ mod tests {
             // Every other destination needs the rail and menus around it.
             for view in [
                 ActiveView::Scripts,
+                ActiveView::Automations,
                 ActiveView::Recent,
                 ActiveView::Workspaces,
                 ActiveView::MoniqueConsole,

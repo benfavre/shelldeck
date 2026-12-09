@@ -619,6 +619,7 @@ impl Workspace {
             SidebarSection::MoniqueConsole => ActiveView::MoniqueConsole,
             SidebarSection::Fleet => ActiveView::Fleet,
             SidebarSection::BextCloud => ActiveView::BextCloud,
+            SidebarSection::Automations => ActiveView::Automations,
             SidebarSection::Support | SidebarSection::Requests => ActiveView::Support,
             SidebarSection::Settings => ActiveView::Settings,
         };
