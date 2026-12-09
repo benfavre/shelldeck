@@ -2,7 +2,7 @@
 
 A signed-in account opens **Inklura Pro** from the titlebar and returns to its
 retained desktop tools with **Back to tools**. The default origin is
-`https://pro.inklura.fr`, explicitly selected by the user. New configurations and
+`https://app.inklura.fr`, explicitly selected by the user. New configurations and
 older files with a missing, empty or whitespace-only `general.pro_web_url` use
 that origin. Explicit custom HTTPS and loopback development addresses are
 preserved. This default does not deploy or publish the service; backend and

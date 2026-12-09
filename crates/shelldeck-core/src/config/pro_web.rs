@@ -2,7 +2,7 @@
 use uuid::Uuid;
 
 /// Hosted origin explicitly selected for the Pro workspace.
-pub const DEFAULT_URL: &str = "https://pro.inklura.fr";
+pub const DEFAULT_URL: &str = "https://app.inklura.fr";
 
 pub(super) fn default_url() -> String {
     DEFAULT_URL.to_owned()
