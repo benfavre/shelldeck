@@ -3,9 +3,15 @@ use uuid::Uuid;
 
 /// Hosted origin explicitly selected for the Pro workspace.
 pub const DEFAULT_URL: &str = "https://app.inklura.fr";
+/// Hosted origin for the unified Inklura AI Studio web workbench.
+pub const DEFAULT_AI_STUDIO_URL: &str = "https://aistudio.inklura.fr";
 
 pub(super) fn default_url() -> String {
     DEFAULT_URL.to_owned()
+}
+
+pub(super) fn default_ai_studio_url() -> String {
+    DEFAULT_AI_STUDIO_URL.to_owned()
 }
 
 pub(super) fn deserialize_url<'de, D: serde::Deserializer<'de>>(
@@ -14,6 +20,17 @@ pub(super) fn deserialize_url<'de, D: serde::Deserializer<'de>>(
     let value = <String as serde::Deserialize>::deserialize(deserializer)?;
     Ok(if value.trim().is_empty() {
         default_url()
+    } else {
+        value
+    })
+}
+
+pub(super) fn deserialize_ai_studio_url<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(if value.trim().is_empty() {
+        default_ai_studio_url()
     } else {
         value
     })
@@ -126,5 +143,23 @@ mod tests {
                 "https://other-pro.example/"
             )
         );
+    }
+
+    #[test]
+    fn ai_studio_config_defaults_and_preserves_explicit_origins() {
+        use crate::config::AppConfig;
+        assert_eq!(
+            AppConfig::default().general.ai_studio_url,
+            DEFAULT_AI_STUDIO_URL
+        );
+        assert_eq!(
+            normalize_url(DEFAULT_AI_STUDIO_URL).unwrap(),
+            "https://aistudio.inklura.fr/"
+        );
+        let mut doc = toml::Value::try_from(AppConfig::default()).unwrap();
+        let general = doc["general"].as_table_mut().unwrap();
+        general.insert("ai_studio_url".into(), toml::Value::String("".into()));
+        let parsed: AppConfig = doc.try_into().unwrap();
+        assert_eq!(parsed.general.ai_studio_url, DEFAULT_AI_STUDIO_URL);
     }
 }

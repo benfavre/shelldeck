@@ -595,6 +595,246 @@ pub fn mutate_agent_accounts(
     post(config, "/api/agent-accounts/action", action)
 }
 
+// ---------------------------------------------------------------------------
+// Unified `/api/fleet/*` client (Manage Bearer preferred, Basic break-glass)
+// ---------------------------------------------------------------------------
+
+/// Authentication mode for Monique's `/api/fleet/*` endpoints.
+#[derive(Clone)]
+pub enum MoniqueFleetAuth<'a> {
+    /// Signed-in Manage / Platform bearer token (preferred unified path).
+    Bearer(&'a str),
+    /// Break-glass HTTP Basic configuration override.
+    Basic(&'a MoniqueConfig),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetSession {
+    #[serde(default)]
+    pub session_id: String,
+    #[serde(default)]
+    pub agent_kind: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub origin_node_id: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub created_at_ms: Option<u64>,
+    #[serde(default)]
+    pub updated_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetSessionsResponse {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub sessions: Vec<FleetSession>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetCapacityResponse {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub heavy_grants: Option<u64>,
+    #[serde(default)]
+    pub pending_quiet: Option<u64>,
+    #[serde(default)]
+    pub discovered_repos: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetNodeSyncChunk {
+    pub doc_id: String,
+    pub session_id: String,
+    pub title: String,
+    pub body: String,
+    pub created_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetNodeSyncRequest {
+    pub origin_node_id: String,
+    #[serde(default)]
+    pub sessions: Vec<FleetSession>,
+    #[serde(default)]
+    pub chunks: Vec<FleetNodeSyncChunk>,
+    #[serde(default)]
+    pub ack_command_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetNodeSyncResponse {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub synced_sessions: usize,
+    #[serde(default)]
+    pub synced_chunks: usize,
+    #[serde(default)]
+    pub commands: Vec<serde_json::Value>,
+}
+
+fn fleet_endpoint(base_url: &str, path: &str) -> Result<String> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let parsed = trimmed
+        .parse::<reqwest::Url>()
+        .map_err(|_| ShellDeckError::Config("Invalid Monique Fleet URL".to_string()))?;
+    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if !(parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback))
+        || !path.starts_with("/api/fleet/")
+    {
+        return Err(ShellDeckError::Config(
+            "Monique Fleet requires an https:// (or loopback http://) URL and /api/fleet/* path"
+                .to_string(),
+        ));
+    }
+    Ok(format!("{trimmed}{path}"))
+}
+
+fn apply_fleet_auth(auth: MoniqueFleetAuth<'_>, req: RequestBuilder) -> Result<RequestBuilder> {
+    match auth {
+        MoniqueFleetAuth::Bearer(token) => {
+            let trimmed = token.trim();
+            if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+                return Err(ShellDeckError::Config(
+                    "Monique Fleet bearer token is empty or malformed".to_string(),
+                ));
+            }
+            Ok(req.bearer_auth(trimmed))
+        }
+        MoniqueFleetAuth::Basic(cfg) => {
+            if !cfg.is_set() {
+                return Err(ShellDeckError::Config(
+                    "Monique Basic configuration is incomplete".to_string(),
+                ));
+            }
+            Ok(req.basic_auth(&cfg.user, Some(&cfg.pass)))
+        }
+    }
+}
+
+pub fn fleet_get<T: DeserializeOwned>(
+    base_url: &str,
+    auth: MoniqueFleetAuth<'_>,
+    path: &str,
+) -> Result<T> {
+    let http = client(READ_TIMEOUT)?;
+    let req = apply_fleet_auth(auth, http.get(fleet_endpoint(base_url, path)?))?;
+    let response = req.send().map_err(|error| {
+        ShellDeckError::Connection(format!("Monique Fleet unreachable: {error}"))
+    })?;
+    decode(response)
+}
+
+pub fn fleet_post<B: Serialize, T: DeserializeOwned>(
+    base_url: &str,
+    auth: MoniqueFleetAuth<'_>,
+    path: &str,
+    body: &B,
+) -> Result<T> {
+    let http = client(READ_TIMEOUT)?;
+    let req = apply_fleet_auth(auth, http.post(fleet_endpoint(base_url, path)?))?;
+    let response = req.json(body).send().map_err(|error| {
+        ShellDeckError::Connection(format!("Monique Fleet unreachable: {error}"))
+    })?;
+    decode(response)
+}
+
+pub fn fleet_capacity(base_url: &str, auth: MoniqueFleetAuth<'_>) -> Result<FleetCapacityResponse> {
+    fleet_get(base_url, auth, "/api/fleet/capacity")
+}
+
+pub fn fleet_sessions(base_url: &str, auth: MoniqueFleetAuth<'_>) -> Result<FleetSessionsResponse> {
+    fleet_get(base_url, auth, "/api/fleet/sessions")
+}
+
+pub fn fleet_session_send(
+    base_url: &str,
+    auth: MoniqueFleetAuth<'_>,
+    session_id: &str,
+    message: &str,
+    press_enter: bool,
+) -> Result<serde_json::Value> {
+    fleet_post(
+        base_url,
+        auth,
+        "/api/fleet/sessions/send",
+        &serde_json::json!({
+            "session_id": session_id,
+            "message": message,
+            "press_enter": press_enter,
+        }),
+    )
+}
+
+pub fn fleet_session_launch(
+    base_url: &str,
+    auth: MoniqueFleetAuth<'_>,
+    agent_kind: &str,
+    cwd: Option<&str>,
+    worktree_slug: Option<&str>,
+) -> Result<serde_json::Value> {
+    fleet_post(
+        base_url,
+        auth,
+        "/api/fleet/sessions/launch",
+        &serde_json::json!({
+            "agent_kind": agent_kind,
+            "cwd": cwd,
+            "worktree_slug": worktree_slug,
+        }),
+    )
+}
+
+pub fn fleet_session_stop(
+    base_url: &str,
+    auth: MoniqueFleetAuth<'_>,
+    session_id: &str,
+) -> Result<serde_json::Value> {
+    fleet_post(
+        base_url,
+        auth,
+        "/api/fleet/sessions/stop",
+        &serde_json::json!({ "session_id": session_id }),
+    )
+}
+
+pub fn fleet_shares(base_url: &str, auth: MoniqueFleetAuth<'_>) -> Result<serde_json::Value> {
+    fleet_get(base_url, auth, "/api/fleet/shares")
+}
+
+pub fn fleet_search(
+    base_url: &str,
+    auth: MoniqueFleetAuth<'_>,
+    query: &str,
+    limit: usize,
+) -> Result<serde_json::Value> {
+    fleet_post(
+        base_url,
+        auth,
+        "/api/fleet/search",
+        &serde_json::json!({ "query": query, "limit": limit }),
+    )
+}
+
+pub fn fleet_node_sync(
+    base_url: &str,
+    auth: MoniqueFleetAuth<'_>,
+    payload: &FleetNodeSyncRequest,
+) -> Result<FleetNodeSyncResponse> {
+    fleet_post(base_url, auth, "/api/fleet/nodes/sync", payload)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -924,5 +1164,98 @@ mod tests {
             .iter()
             .all(|session| session.safe_authorization_url().is_some()));
         assert_ne!(accounts.login_sessions[0].id, accounts.login_sessions[1].id);
+    }
+
+    #[test]
+    fn fleet_client_supports_manage_bearer_and_node_sync() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let captured = Arc::clone(&seen);
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut auth_header = String::new();
+                let mut content_len = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    let trimmed = line.trim_end();
+                    if trimmed.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = trimmed.split_once(':') {
+                        if k.eq_ignore_ascii_case("authorization") {
+                            auth_header = v.trim().to_string();
+                        } else if k.eq_ignore_ascii_case("content-length") {
+                            content_len = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let mut body = vec![0u8; content_len];
+                reader.read_exact(&mut body).unwrap();
+                let path = first.split_whitespace().nth(1).unwrap_or("").to_string();
+                captured
+                    .lock()
+                    .unwrap()
+                    .push((path.clone(), auth_header.clone()));
+                let payload = if auth_header != "Bearer sd_unified_token_123" {
+                    ("401 Unauthorized", r#"{"error":"unauthorized"}"#)
+                } else if path == "/api/fleet/sessions" {
+                    (
+                        "200 OK",
+                        r#"{"schema":"automonique.fleet-sessions/v1","sessions":[{"session_id":"codex-1","agent_kind":"codex","status":"running"}]}"#,
+                    )
+                } else {
+                    (
+                        "200 OK",
+                        r#"{"schema":"automonique.fleet-node-sync/v1","synced_sessions":1,"synced_chunks":0,"commands":[]}"#,
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    payload.0,
+                    payload.1.len(),
+                    payload.1
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+
+        let url = format!("http://{addr}");
+        let listed =
+            fleet_sessions(&url, MoniqueFleetAuth::Bearer("sd_unified_token_123")).unwrap();
+        assert_eq!(listed.sessions.len(), 1);
+        assert_eq!(listed.sessions[0].session_id, "codex-1");
+
+        let synced = fleet_node_sync(
+            &url,
+            MoniqueFleetAuth::Bearer("sd_unified_token_123"),
+            &FleetNodeSyncRequest {
+                origin_node_id: "shelldeck-pc1".into(),
+                sessions: vec![FleetSession {
+                    session_id: "sd-pane-1".into(),
+                    agent_kind: "shell".into(),
+                    status: "running".into(),
+                    ..Default::default()
+                }],
+                chunks: vec![],
+                ack_command_ids: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(synced.synced_sessions, 1);
+        server.join().unwrap();
+
+        let recorded = seen.lock().unwrap();
+        assert_eq!(recorded.len(), 2);
+        assert_eq!(recorded[0].0, "/api/fleet/sessions");
+        assert_eq!(recorded[1].0, "/api/fleet/nodes/sync");
+        assert!(fleet_sessions("http://remote.example", MoniqueFleetAuth::Bearer("tok")).is_err());
     }
 }

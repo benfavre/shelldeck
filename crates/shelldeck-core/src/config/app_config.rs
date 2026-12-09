@@ -225,6 +225,12 @@ pub struct GeneralConfig {
         deserialize_with = "super::pro_web::deserialize_url"
     )]
     pub pro_web_url: String,
+    /// Hosted AI Studio web workbench origin.
+    #[serde(
+        default = "super::pro_web::default_ai_studio_url",
+        deserialize_with = "super::pro_web::deserialize_ai_studio_url"
+    )]
+    pub ai_studio_url: String,
     pub auto_connect_on_startup: bool,
     pub show_notifications: bool,
     pub confirm_before_close: bool,
@@ -605,6 +611,7 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             pro_web_url: super::pro_web::default_url(),
+            ai_studio_url: super::pro_web::default_ai_studio_url(),
             auto_connect_on_startup: false,
             show_notifications: true,
             confirm_before_close: true,
