@@ -122,6 +122,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let Some(browser) = &self.pro_browser {
+            let current_url = self.app_config.general.pro_web_url.clone();
+            let ai_studio_url = self.app_config.general.ai_studio_url.clone();
+            let showing_studio =
+                current_url.trim_end_matches('/') == ai_studio_url.trim_end_matches('/');
             return div()
                 .flex()
                 .flex_col()
@@ -129,17 +133,54 @@ impl Workspace {
                 .min_w_0()
                 .min_h_0()
                 .child(
-                    Button::new("pro-change-address", t!("pro.change_address").to_string())
-                        .debug_selector(|| "pro-change-address".into())
-                        .size(ButtonSize::Sm)
-                        .variant(ButtonVariant::Ghost)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(browser) = this.pro_browser.take() {
-                                browser.update(cx, |view, cx| view.close_all(cx));
-                            }
-                            this.pro_error = false;
-                            cx.notify();
-                        })),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .px(px(8.0))
+                        .py(px(4.0))
+                        .child(
+                            Button::new("pro-change-address", t!("pro.change_address").to_string())
+                                .debug_selector(|| "pro-change-address".into())
+                                .size(ButtonSize::Sm)
+                                .variant(ButtonVariant::Ghost)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(browser) = this.pro_browser.take() {
+                                        browser.update(cx, |view, cx| view.close_all(cx));
+                                    }
+                                    this.pro_error = false;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new(
+                                "pro-switch-workbench",
+                                if showing_studio {
+                                    "Inklura Pro"
+                                } else {
+                                    "AI Studio"
+                                },
+                            )
+                            .debug_selector(|| "pro-switch-workbench".into())
+                            .size(ButtonSize::Sm)
+                            .variant(ButtonVariant::Ghost)
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    let target = if showing_studio {
+                                        shelldeck_core::config::pro_web::DEFAULT_URL.to_string()
+                                    } else {
+                                        this.app_config.general.ai_studio_url.clone()
+                                    };
+                                    this.pro_url_input = Some(cx.new(|cx| {
+                                        let mut input = InputState::new(cx);
+                                        input.replace_content(target, cx);
+                                        input
+                                    }));
+                                    this.connect_pro(cx);
+                                },
+                            )),
+                        ),
                 )
                 .child(browser.clone())
                 .into_any_element();
@@ -215,9 +256,29 @@ impl Workspace {
                     )
                     .children(error)
                     .child(
-                        Button::new("connect-inklura-pro", t!("pro.open").to_string())
-                            .debug_selector(|| "connect-inklura-pro".into())
-                            .on_click(cx.listener(|this, _, _, cx| this.connect_pro(cx))),
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(8.0))
+                            .child(
+                                Button::new("connect-inklura-pro", t!("pro.open").to_string())
+                                    .debug_selector(|| "connect-inklura-pro".into())
+                                    .on_click(cx.listener(|this, _, _, cx| this.connect_pro(cx))),
+                            )
+                            .child(
+                                Button::new("open-ai-studio", "AI Studio")
+                                    .debug_selector(|| "open-ai-studio".into())
+                                    .variant(ButtonVariant::Ghost)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let target = this.app_config.general.ai_studio_url.clone();
+                                        this.pro_url_input = Some(cx.new(|cx| {
+                                            let mut input = InputState::new(cx);
+                                            input.replace_content(target, cx);
+                                            input
+                                        }));
+                                        this.connect_pro(cx);
+                                    })),
+                            ),
                     )
                     // Keep breathing room after the final scrollable control.
                     .child(div().h(px(8.0)).flex_shrink_0()),
