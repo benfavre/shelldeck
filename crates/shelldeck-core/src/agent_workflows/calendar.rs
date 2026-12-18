@@ -73,7 +73,7 @@ mod tests {
             provider: AgentProvider::Codex,
             target: AgentTarget::Local,
             access: AgentAccessMode::ReadOnly,
-            workdir: "/tmp".into(),
+            workdir: std::env::temp_dir().to_string_lossy().into_owned(),
             model: None,
         };
         let mut task = AgentSchedule::new_calendar(
